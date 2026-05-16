@@ -37,6 +37,8 @@ logs/
 # Session files
 /sessions/
 sess_*
+scripts/guru-session.json
+scripts/upwork-session.json
 
 # Database files (if using SQLite)
 *.db

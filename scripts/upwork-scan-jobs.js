@@ -301,6 +301,11 @@ async function scrapeSearchPage(page, query) {
       const postedEl = tile.querySelector('[data-test="posted-on"], time, [class*="posted"], [class*="Posted"]');
       const posted = postedEl?.innerText?.trim() || postedEl?.getAttribute('datetime') || '';
 
+      // Location requirement — appears in "Preferred qualifications" section of tile
+      const tileText = tile.innerText || '';
+      const locationMatch = tileText.match(/Location[:\s]+([^\n]+)/i);
+      const locationReq = locationMatch ? locationMatch[1].trim() : '';
+
       results.push({
         id: jobId,
         title,
@@ -309,6 +314,7 @@ async function scrapeSearchPage(page, query) {
         proposals,
         skills,
         posted,
+        locationReq,
         url: `https://www.upwork.com/jobs/~${jobId}`,
       });
     });
@@ -338,9 +344,10 @@ function prettyPrint(jobs) {
 
     stderr(`[Score: ${job.score > 0 ? '+' : ''}${job.score}] ${job.title}`);
     stderr(`  URL:       ${job.url}`);
-    if (job.budget)     stderr(`  Budget:    ${job.budget}`);
-    if (job.posted)     stderr(`  Posted:    ${job.posted}`);
-    if (job.proposals)  stderr(`  Proposals: ${job.proposals}`);
+    if (job.budget)      stderr(`  Budget:    ${job.budget}`);
+    if (job.posted)      stderr(`  Posted:    ${job.posted}`);
+    if (job.proposals)   stderr(`  Proposals: ${job.proposals}`);
+    if (job.locationReq) stderr(`  Location:  ${job.locationReq}`);
     if (positives)      stderr(`  ✓ Fits:    ${positives}`);
     if (negatives)      stderr(`  ✗ Gaps:    ${negatives}`);
     if (job.skills?.length) stderr(`  Skills:    ${job.skills.join(', ')}`);
@@ -412,11 +419,28 @@ async function runScan(page, browser) {
     await browser.close();
   }
 
+  // Locations we'll accept (case-insensitive substring match)
+  const ALLOWED_LOCATIONS = [
+    'worldwide', 'united states', 'usa', 'u.s.', 'canada', 'united kingdom',
+    'uk', 'europe', 'australia', 'new zealand', 'north america', 'global',
+  ];
+
+  function locationBlocked(locationReq) {
+    if (!locationReq) return false;
+    const lower = locationReq.toLowerCase();
+    return !ALLOWED_LOCATIONS.some(allowed => lower.includes(allowed));
+  }
+
   // Score and filter
   const scored = [];
   for (const job of allJobs.values()) {
     if (job.proposals > MAX_PROPOSALS) {
       log(`  Skipping ${job.id} (${job.proposals} proposals > max ${MAX_PROPOSALS})`);
+      continue;
+    }
+
+    if (locationBlocked(job.locationReq)) {
+      log(`  Skipping ${job.id} (location restricted to: ${job.locationReq})`);
       continue;
     }
 

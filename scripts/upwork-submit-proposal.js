@@ -55,42 +55,52 @@ function readText(val) {
 }
 
 /**
- * Set a React-controlled textarea value using execCommand('insertText'),
- * which fires React's synthetic onChange just like real keystrokes do.
+ * Set a React-controlled textarea value.
+ *
+ * Uses page.keyboard.insertText() which calls Chrome's Input.insertText CDP
+ * command — the only approach that reliably triggers React's synthetic events
+ * on all textarea variants, including ones that ignore execCommand.
  */
 async function setTextarea(page, index, value) {
-  await page.evaluate(({ idx, val }) => {
+  // Click the textarea to focus it (force bypasses visibility/overlap checks)
+  await page.evaluate((idx) => {
     const ta = document.querySelectorAll('textarea')[idx];
-    if (!ta) return;
-    ta.focus();
-    // Select all existing content then replace with execCommand so React
-    // sees a real input event and clears its "required but empty" error.
-    ta.select();
-    document.execCommand('selectAll', false, null);
-    document.execCommand('insertText', false, val);
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
-    ta.dispatchEvent(new Event('change', { bubbles: true }));
-    ta.dispatchEvent(new Event('blur', { bubbles: true }));
-  }, { idx: index, val: value });
-  // Small pause so React re-renders validation state
+    if (ta) ta.focus();
+  }, index);
+
+  // Select any existing placeholder text then replace via CDP insertText
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(value);
+
+  // Blur to trigger React's onBlur validation
+  await page.evaluate((idx) => {
+    const ta = document.querySelectorAll('textarea')[idx];
+    if (ta) {
+      ta.dispatchEvent(new Event('change', { bubbles: true }));
+      ta.dispatchEvent(new Event('blur', { bubbles: true }));
+    }
+  }, index);
+
   await page.waitForTimeout(150);
 }
 
 /**
- * Set a React-controlled input value using execCommand('insertText').
+ * Set a React-controlled input value using keyboard.insertText().
  */
 async function setInput(page, selector, value) {
-  await page.evaluate(({ sel, val }) => {
+  await page.evaluate((sel) => {
     const el = document.querySelector(sel);
-    if (!el) return;
-    el.focus();
-    el.select();
-    document.execCommand('selectAll', false, null);
-    document.execCommand('insertText', false, val);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    el.dispatchEvent(new Event('blur', { bubbles: true }));
-  }, { sel: selector, val: value });
+    if (el) el.focus();
+  }, selector);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(value);
+  await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (el) {
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.dispatchEvent(new Event('blur', { bubbles: true }));
+    }
+  }, selector);
   await page.waitForTimeout(150);
 }
 

@@ -205,8 +205,9 @@ async function promptUser(msg) {
   if (!args.job) {
     process.stderr.write(`Usage: node scripts/upwork-submit-proposal.js --job=~JOBID --bid=900 [options]\n`);
     process.stderr.write(`Options:\n`);
-    process.stderr.write(`  --bid=900             Fixed-price bid in USD\n`);
-    process.stderr.write(`  --duration="Less than 1 month"\n`);
+    process.stderr.write(`  --bid=900             Fixed-price bid in USD (or hourly rate if no --rate given)\n`);
+    process.stderr.write(`  --rate=75             Hourly rate in USD (for hourly jobs)\n`);
+    process.stderr.write(`  --duration="Less than 1 month"  (fixed-price jobs only)\n`);
     process.stderr.write(`  --cover="text or file.txt"    Cover letter\n`);
     process.stderr.write(`  --q1="..." --q2="..." etc.    Answers to custom questions\n`);
     process.stderr.write(`  --dry-run             Fill form but don't submit\n`);
@@ -248,19 +249,40 @@ async function promptUser(msg) {
 
     process.stderr.write(`[submit] Loaded: ${currentUrl}\n`);
 
-    // Select "By project"
-    await selectByProject(page);
-    process.stderr.write('[submit] Selected: By project\n');
+    // Detect job type: fixed-price or hourly
+    const isHourly = await page.evaluate(() => {
+      const body = document.body.innerText;
+      return body.includes('Hourly rate') || body.includes('hourly rate') ||
+             !!document.querySelector('input[id*="hourly"], input[placeholder*="/hr"], [data-test*="hourly"]');
+    });
+    process.stderr.write(`[submit] Job type: ${isHourly ? 'hourly' : 'fixed-price'}\n`);
 
-    // Set bid amount
-    if (args.bid) {
-      await setInput(page, '#project-amount, input[placeholder="$0.00"], input[id*="amount"]', args.bid);
-      process.stderr.write(`[submit] Bid: $${args.bid}\n`);
+    if (isHourly) {
+      // Hourly job: just set the rate input
+      if (args.rate) {
+        await setInput(page, 'input[id*="hourly"], input[placeholder*="/hr"], input[placeholder*="hour"]', args.rate);
+        process.stderr.write(`[submit] Hourly rate: $${args.rate}/hr\n`);
+      } else if (args.bid) {
+        // Fallback: use --bid as the rate if --rate not provided
+        await setInput(page, 'input[id*="hourly"], input[placeholder*="/hr"], input[placeholder*="hour"]', args.bid);
+        process.stderr.write(`[submit] Hourly rate (from --bid): $${args.bid}/hr\n`);
+      }
+    } else {
+      // Fixed-price job: select "By project" and set bid
+      await selectByProject(page);
+      process.stderr.write('[submit] Selected: By project\n');
+
+      if (args.bid) {
+        await setInput(page, '#project-amount, input[placeholder="$0.00"], input[id*="amount"]', args.bid);
+        process.stderr.write(`[submit] Bid: $${args.bid}\n`);
+      }
     }
 
-    // Select duration
-    const durSet = await selectDuration(page, duration);
-    process.stderr.write(`[submit] Duration "${duration}": ${durSet ? 'set' : 'FAILED - set it manually'}\n`);
+    // Select duration (fixed-price only — hourly jobs don't have this)
+    if (!isHourly) {
+      const durSet = await selectDuration(page, duration);
+      process.stderr.write(`[submit] Duration "${duration}": ${durSet ? 'set' : 'FAILED - set it manually'}\n`);
+    }
 
     // Map textarea positions
     const labels = await mapTextareas(page);

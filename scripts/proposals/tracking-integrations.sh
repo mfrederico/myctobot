@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Full Stack Developer — 10 Lightweight Tracking Integrations
-# Job: ~022055576089614089854 | Bid: $2,800 fixed | Duration: Less than 1 month
+# Job: ~022055576089614089854 | Rate: $75/hr (posted as hourly on Upwork)
 
 cd "$(dirname "$0")/../.." || exit 1
 
 node scripts/upwork-submit-proposal.js \
   --job="~022055576089614089854" \
-  --bid="2800" \
-  --duration="Less than 1 month" \
+  --rate="75" \
   --cover="I've built this type of integration before — it's essentially a shared JS injection core with thin platform wrappers, which is exactly the architecture I'd use here.
 
 TECHNICAL APPROACH

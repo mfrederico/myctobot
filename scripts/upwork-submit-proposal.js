@@ -55,42 +55,43 @@ function readText(val) {
 }
 
 /**
- * Set a React-controlled textarea value, triggering the synthetic events
- * that React needs to update its internal state.
+ * Set a React-controlled textarea value using execCommand('insertText'),
+ * which fires React's synthetic onChange just like real keystrokes do.
  */
 async function setTextarea(page, index, value) {
   await page.evaluate(({ idx, val }) => {
     const ta = document.querySelectorAll('textarea')[idx];
     if (!ta) return;
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
-    if (setter) {
-      setter.call(ta, val);
-    } else {
-      ta.value = val;
-    }
+    ta.focus();
+    // Select all existing content then replace with execCommand so React
+    // sees a real input event and clears its "required but empty" error.
+    ta.select();
+    document.execCommand('selectAll', false, null);
+    document.execCommand('insertText', false, val);
     ta.dispatchEvent(new Event('input', { bubbles: true }));
     ta.dispatchEvent(new Event('change', { bubbles: true }));
     ta.dispatchEvent(new Event('blur', { bubbles: true }));
   }, { idx: index, val: value });
+  // Small pause so React re-renders validation state
+  await page.waitForTimeout(150);
 }
 
 /**
- * Set a React-controlled text/number input value.
+ * Set a React-controlled input value using execCommand('insertText').
  */
 async function setInput(page, selector, value) {
   await page.evaluate(({ sel, val }) => {
     const el = document.querySelector(sel);
     if (!el) return;
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-    if (setter) {
-      setter.call(el, val);
-    } else {
-      el.value = val;
-    }
+    el.focus();
+    el.select();
+    document.execCommand('selectAll', false, null);
+    document.execCommand('insertText', false, val);
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     el.dispatchEvent(new Event('blur', { bubbles: true }));
   }, { sel: selector, val: value });
+  await page.waitForTimeout(150);
 }
 
 /**

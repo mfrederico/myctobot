@@ -258,15 +258,46 @@ async function promptUser(msg) {
     process.stderr.write(`[submit] Job type: ${isHourly ? 'hourly' : 'fixed-price'}\n`);
 
     if (isHourly) {
-      // Hourly job: just set the rate input
+      // Hourly job: set the rate input
       if (args.rate) {
         await setInput(page, 'input[id*="hourly"], input[placeholder*="/hr"], input[placeholder*="hour"]', args.rate);
         process.stderr.write(`[submit] Hourly rate: $${args.rate}/hr\n`);
       } else if (args.bid) {
-        // Fallback: use --bid as the rate if --rate not provided
         await setInput(page, 'input[id*="hourly"], input[placeholder*="/hr"], input[placeholder*="hour"]', args.bid);
         process.stderr.write(`[submit] Hourly rate (from --bid): $${args.bid}/hr\n`);
       }
+
+      // Select "Never" for the rate increase schedule dropdown
+      await page.waitForTimeout(500);
+      const rateIncreaseSet = await page.evaluate(() => {
+        const allEls = [...document.querySelectorAll('*')];
+        // First try to open the dropdown
+        const trigger = allEls.find(el =>
+          el.children.length < 3 &&
+          (el.innerText?.toLowerCase().includes('rate increase') ||
+           el.innerText?.toLowerCase().includes('increase schedule'))
+        );
+        if (trigger) trigger.click();
+
+        // Then find and click "Never"
+        const neverEl = allEls.find(el =>
+          el.children.length === 0 &&
+          el.innerText?.trim().toLowerCase() === 'never'
+        );
+        if (neverEl) { neverEl.click(); return true; }
+        return false;
+      });
+
+      if (!rateIncreaseSet) {
+        // Try clicking the label containing "Never" directly
+        await page.evaluate(() => {
+          const labels = [...document.querySelectorAll('label')];
+          const neverLabel = labels.find(l => l.innerText?.trim().toLowerCase() === 'never');
+          if (neverLabel) neverLabel.click();
+        });
+      }
+      process.stderr.write(`[submit] Rate increase: Never\n`);
+
     } else {
       // Fixed-price job: select "By project" and set bid
       await selectByProject(page);

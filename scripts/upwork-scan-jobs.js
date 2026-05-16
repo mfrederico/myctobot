@@ -221,57 +221,16 @@ function scoreJob(title, description, skills = []) {
 
 // ── Login + save session ───────────────────────────────────────────────────────
 
-const { execSync, spawn } = require('child_process');
+const cdp = require('./lib/chrome-cdp');
 
 async function loginAndSave() {
-  // Upwork uses Cloudflare bot detection — Playwright's bundled Chromium is
-  // immediately flagged. We launch the user's real Chrome via remote debugging
-  // so the fingerprint is legitimate, then connect Playwright to it to save
-  // the session cookies once they've logged in.
-
-  const CHROME_BIN = '/usr/bin/google-chrome';
-  const DEBUG_PORT = 9333;
-  const PROFILE_DIR = '/tmp/upwork-chrome-profile';
-
-  stderr('[upwork-scan] Launching real Chrome with remote debugging...');
-  stderr('[upwork-scan] A Chrome window will open. Log in to Upwork normally.');
-  stderr('[upwork-scan] Once you\'re on the Upwork dashboard, press Enter here.');
-
-  // Kill any stale Chrome on that debug port
-  try { execSync(`fuser -k ${DEBUG_PORT}/tcp 2>/dev/null`); } catch {}
-
-  const chrome = spawn(CHROME_BIN, [
-    `--remote-debugging-port=${DEBUG_PORT}`,
-    `--user-data-dir=${PROFILE_DIR}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-sync',
-    'https://www.upwork.com/ab/account-security/login',
-  ], { detached: true, stdio: 'ignore' });
-  chrome.unref();
-
-  // Give Chrome a moment to start
-  await new Promise(r => setTimeout(r, 3000));
-
-  // Connect Playwright to the real Chrome instance
-  let browser;
-  try {
-    browser = await chromium.connectOverCDP(`http://localhost:${DEBUG_PORT}`);
-  } catch (e) {
-    fail(`Could not connect to Chrome on port ${DEBUG_PORT}: ${e.message}\nMake sure Chrome opened successfully.`);
-  }
-
-  await new Promise(resolve => process.stdin.once('data', resolve));
-
-  // Extract session from whichever page is active
-  const contexts = browser.contexts();
-  const context = contexts[0];
-  const state = await context.storageState();
-  fs.writeFileSync(SESSION_FILE, JSON.stringify(state, null, 2));
-  stderr(`[upwork-scan] Session saved to ${SESSION_FILE}`);
-
-  await browser.close();
-  try { execSync(`fuser -k ${DEBUG_PORT}/tcp 2>/dev/null`); } catch {}
+  await cdp.loginAndSave({
+    sessionFile: SESSION_FILE,
+    loginUrl: 'https://www.upwork.com/ab/account-security/login',
+    port: 9333,
+    profileDir: '/tmp/upwork-login-profile',
+    prompt: 'Log in to Upwork (Google, email, 2FA etc.), reach the dashboard, then press Enter.',
+  });
 }
 
 // ── Scrape one search page ─────────────────────────────────────────────────────
@@ -411,49 +370,23 @@ function prettyPrint(jobs) {
   await page.waitForTimeout(2000);
   const currentUrl = page.url();
   if (currentUrl.includes('login') || currentUrl.includes('account-security')) {
-    await browser.close();
-    try { execSync(`fuser -k ${debugPort}/tcp 2>/dev/null`); } catch {}
+    await cdp.close(browser, debugPort);
     stderr('[upwork-scan] Session expired. Re-run with --login to re-authenticate.');
     process.exit(1);
   }
 
   log('Session verified — logged in to Upwork');
   await runScan(page, browser);
-  try { execSync(`fuser -k ${debugPort}/tcp 2>/dev/null`); } catch {}
+  await cdp.close(browser, debugPort);
 })();
 
 async function launchScanBrowser() {
-  // Upwork Cloudflare blocks headless Chrome. Launch real Chrome visible,
-  // connect via CDP, run the scan, then close it.
-  const DEBUG_PORT = 9334;
-  try { execSync(`fuser -k ${DEBUG_PORT}/tcp 2>/dev/null`); } catch {}
-
-  const PROFILE_DIR = '/tmp/upwork-scan-profile';
-
-  // Restore cookies into a Chrome profile by launching it first
-  const chrome = spawn('/usr/bin/google-chrome', [
-    `--remote-debugging-port=${DEBUG_PORT}`,
-    `--user-data-dir=${PROFILE_DIR}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-sync',
-    '--window-size=1280,800',
-    'about:blank',
-  ], { detached: true, stdio: 'ignore' });
-  chrome.unref();
-
-  await new Promise(r => setTimeout(r, 3000));
-
-  const browser = await chromium.connectOverCDP(`http://localhost:${DEBUG_PORT}`);
-  const contexts = browser.contexts();
-  let context = contexts[0];
-
-  // Inject saved cookies into the real Chrome session
-  const storageState = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
-  await context.addCookies(storageState.cookies);
-
-  const page = await context.newPage();
-  return { browser, page, debugPort: DEBUG_PORT };
+  const { browser, page, port } = await cdp.launch({
+    sessionFile: SESSION_FILE,
+    port: 9334,
+    profileDir: '/tmp/upwork-scan-profile',
+  });
+  return { browser, page, debugPort: port };
 }
 
 async function runScan(page, browser) {

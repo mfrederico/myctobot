@@ -91,10 +91,20 @@ class Auth extends BaseControls\Control {
     }
 
     /**
+     * Tell the edge how this sign-in went: X-Auth-Result fail|ok. Set to fail up front and to ok
+     * once the password checks out (header() replaces it), so every early exit, CSRF included,
+     * reports a failure. CT 101's nginx logs it for holowaf and strips it from the response.
+     */
+    private function authResult(string $result): void {
+        if (!headers_sent()) header('X-Auth-Result: ' . $result);
+    }
+
+    /**
      * Process login
      * Supports workspace-based multi-workspace authentication
      */
     public function dologin() {
+        $this->authResult('fail');
         try {
             // CSRF validation enabled for security
             if (!$this->validateCSRF()) {
@@ -157,6 +167,7 @@ class Auth extends BaseControls\Control {
                 $this->redirectToLogin($workspace);
                 return;
             }
+            $this->authResult('ok');   // password verified (account checks may still refuse)
 
             // Check if account is pending verification
             if ($member->status === 'pending') {
